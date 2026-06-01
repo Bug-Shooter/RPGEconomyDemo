@@ -1,0 +1,12 @@
+{
+  "profiles": {
+    "RPGEconomy.Analytics.Service": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:6071;http://localhost:6072"
+    }
+  }
+}

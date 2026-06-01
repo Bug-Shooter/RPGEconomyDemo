@@ -1,0 +1,24 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="RPGEconomy.API/RPGEconomy.API.csproj" />
+    <Project Path="RPGEconomy.UI/RPGEconomy.UI.csproj" />
+    <Project Path="RPGEconomy.Analytics/RPGEconomy.Analytics.csproj" />
+    <Project Path="RPGEconomy.Analytics.Service/RPGEconomy.Analytics.Service.csproj" />
+    <Project Path="RPGEconomy.Application/RPGEconomy.Application.csproj" />
+    <Project Path="RPGEconomy.Domain/RPGEconomy.Domain.csproj" />
+    <Project Path="RPGEconomy.Identity/RPGEconomy.Identity.csproj" />
+    <Project Path="RPGEconomy.Infrastructure/RPGEconomy.Infrastructure.csproj" />
+    <Project Path="RPGEconomy.Simulation/RPGEconomy.Simulation.csproj" />
+    <Project Path="RPGEconomy.Simulation.Service/RPGEconomy.Simulation.Service.csproj" />
+  </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="RPGEconomy.API.IntegrationTests/RPGEconomy.API.IntegrationTests.csproj" />
+    <Project Path="RPGEconomy.Analytics.Tests/RPGEconomy.Analytics.Tests.csproj" />
+    <Project Path="RPGEconomy.Application.Tests/RPGEconomy.Application.Tests.csproj" />
+    <Project Path="RPGEconomy.Domain.Tests/RPGEconomy.Domain.Tests.csproj" />
+    <Project Path="RPGEconomy.Identity.Tests/RPGEconomy.Identity.Tests.csproj" />
+    <Project Path="RPGEconomy.Infrastructure.IntegrationTests/RPGEconomy.Infrastructure.IntegrationTests.csproj" />
+    <Project Path="RPGEconomy.Simulation.Tests/RPGEconomy.Simulation.Tests.csproj" />
+    <Project Path="RPGEconomy.Testing/RPGEconomy.Testing.csproj" />
+  </Folder>
+</Solution>

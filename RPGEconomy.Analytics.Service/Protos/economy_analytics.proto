@@ -1,0 +1,99 @@
+syntax = "proto3";
+
+option csharp_namespace = "RPGEconomy.Analytics.Grpc";
+
+package rpgeconomy.analytics.v1;
+
+service EconomyAnalytics {
+  rpc AnalyzeSettlement (AnalyzeSettlementRequest) returns (AnalyzeSettlementReport);
+}
+
+message AnalyzeSettlementRequest {
+  int32 world_id = 1;
+  int32 settlement_id = 2;
+  int32 current_day = 3;
+  repeated Product products = 4;
+  repeated WarehouseItem warehouse = 5;
+  repeated MarketProduct market_products = 6;
+  repeated Building buildings = 7;
+  repeated Recipe recipes = 8;
+  repeated PopulationGroup population_groups = 9;
+}
+
+message Product {
+  int32 product_type_id = 1;
+  string name = 2;
+  string base_price = 3;
+}
+
+message WarehouseItem {
+  int32 product_type_id = 1;
+  string quantity = 2;
+  string quality = 3;
+}
+
+message MarketProduct {
+  int32 product_type_id = 1;
+  string current_price = 2;
+  string supply = 3;
+  string demand = 4;
+}
+
+message Building {
+  int32 id = 1;
+  string name = 2;
+  int32 recipe_id = 3;
+  int32 worker_count = 4;
+  bool is_active = 5;
+  repeated BuildingInputReserve input_reserves = 6;
+}
+
+message BuildingInputReserve {
+  int32 product_type_id = 1;
+  string quantity = 2;
+}
+
+message Recipe {
+  int32 id = 1;
+  string name = 2;
+  double labor_days_required = 3;
+  repeated RecipeIngredient inputs = 4;
+  repeated RecipeIngredient outputs = 5;
+}
+
+message RecipeIngredient {
+  int32 product_type_id = 1;
+  string quantity = 2;
+}
+
+message PopulationGroup {
+  int32 id = 1;
+  string name = 2;
+  int32 population_size = 3;
+  string reserve_coverage_ticks = 4;
+  repeated ConsumptionProfileItem consumption_profile = 5;
+  repeated PopulationStockItem stock_items = 6;
+}
+
+message ConsumptionProfileItem {
+  int32 product_type_id = 1;
+  string amount_per_person_per_tick = 2;
+}
+
+message PopulationStockItem {
+  int32 product_type_id = 1;
+  string quantity = 2;
+}
+
+message AnalyzeSettlementReport {
+  int32 settlement_id = 1;
+  repeated Recommendation recommendations = 2;
+}
+
+message Recommendation {
+  string severity = 1;
+  string category = 2;
+  string message = 3;
+  repeated int32 related_product_type_ids = 4;
+  optional int32 building_id = 5;
+}

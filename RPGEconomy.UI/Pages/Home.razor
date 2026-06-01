@@ -1,0 +1,453 @@
+@page "/"
+@inject AuthState AuthState
+@inject RpgEconomyApiClient Api
+
+<section class="workspace">
+    @if (!initialized)
+    {
+        <div class="panel">Loading console...</div>
+    }
+    else if (!AuthState.IsAuthenticated)
+    {
+        <div class="login-grid">
+            <div class="login-copy">
+                <span class="eyebrow">JWT protected API</span>
+                <h2>Enter the economy console</h2>
+                <p>Use the bootstrap user or any account already provisioned in the identity database.</p>
+            </div>
+            <form class="panel form-grid" @onsubmit="LoginAsync" @onsubmit:preventDefault>
+                <label>Email</label>
+                <input class="input" type="email" @bind="loginEmail" autocomplete="username" />
+                <label>Password</label>
+                <input class="input" type="password" @bind="loginPassword" autocomplete="current-password" />
+                <button class="btn primary" type="submit" disabled="@busy">Sign in</button>
+                @if (!string.IsNullOrWhiteSpace(error))
+                {
+                    <div class="alert error">@error</div>
+                }
+            </form>
+        </div>
+    }
+    else
+    {
+        <div class="action-row">
+            <button class="btn primary" @onclick="LoadWorldsAsync" disabled="@busy">Refresh</button>
+            <a class="btn subtle" href="catalog">Open catalog</a>
+            @if (selectedSettlement is not null)
+            {
+                <a class="btn accent" href="@($"settlements/{selectedWorldId}/{selectedSettlement.SettlementId}")">Settlement operations</a>
+            }
+        </div>
+
+        <div class="dashboard-grid">
+            <section class="panel">
+                <div class="panel-heading">
+                    <div>
+                        <span class="eyebrow">Worlds</span>
+                        <h2>Scenario list</h2>
+                    </div>
+                    <span class="count-pill">@worlds.Count</span>
+                </div>
+
+                <form class="inline-form" @onsubmit="CreateWorldAsync" @onsubmit:preventDefault>
+                    <input class="input" placeholder="World name" @bind="worldName" />
+                    <input class="input" placeholder="Description" @bind="worldDescription" />
+                    <button class="btn primary" type="submit" disabled="@busy">Create</button>
+                </form>
+
+                <div class="item-list">
+                    @foreach (var world in worlds)
+                    {
+                        <button class="list-item @(world.Id == selectedWorldId ? "active" : null)" @onclick="() => SelectWorldAsync(world.Id)">
+                            <span>
+                                <strong>@world.Name</strong>
+                                <small>Day @world.CurrentDay - @world.Description</small>
+                            </span>
+                        </button>
+                    }
+                </div>
+
+                @if (selectedWorld is not null)
+                {
+                    <div class="panel nested">
+                        <div class="panel-heading">
+                            <div>
+                                <span class="eyebrow">World simulation</span>
+                                <h3>Advance entire world</h3>
+                            </div>
+                        </div>
+                        <form class="inline-form compact" @onsubmit="AdvanceSimulationAsync" @onsubmit:preventDefault>
+                            <input class="input number" type="number" min="1" @bind="simulationDays" />
+                            <button class="btn primary" type="submit" disabled="@busy">Advance world days</button>
+                            @if (simulationJob is not null)
+                            {
+                                <button class="btn subtle" type="button" @onclick="PollSimulationAsync" disabled="@busy">Poll job</button>
+                                <button class="btn danger" type="button" @onclick="CancelSimulationAsync" disabled="@busy">Cancel</button>
+                            }
+                        </form>
+                        @if (simulationJob is not null)
+                        {
+                            <div class="job-line">
+                                World job #@simulationJob.Id - @StatusName(simulationJob.Status) - @simulationJob.DaysCompleted/@simulationJob.Days days
+                            </div>
+                        }
+                        <div class="jobs-header">
+                            <h3>Jobs</h3>
+                            <button class="btn subtle" type="button" @onclick="RefreshSimulationJobsAsync" disabled="@busy">Refresh jobs</button>
+                        </div>
+                        <div class="job-list">
+                            @foreach (var job in simulationJobs)
+                            {
+                                <div class="job-row">
+                                    <div>
+                                        <strong>#@job.Id - @StatusName(job.Status)</strong>
+                                        <small>@job.DaysCompleted/@job.Days days - last progress @job.LastProgressAtUtc.ToLocalTime().ToString("g")</small>
+                                        @if (!string.IsNullOrWhiteSpace(job.Error))
+                                        {
+                                            <small>@job.Error</small>
+                                        }
+                                    </div>
+                                    <div class="job-actions">
+                                        <button class="btn subtle" type="button" @onclick="() => PollSimulationAsync(job.Id)" disabled="@busy">Poll</button>
+                                        @if (IsActiveJob(job))
+                                        {
+                                            <button class="btn subtle" type="button" @onclick="() => CancelSimulationJobAsync(job, false)" disabled="@busy">Cancel</button>
+                                        }
+                                        @if (job.Status is 1 or 4)
+                                        {
+                                            <button class="btn danger" type="button" @onclick="() => CancelSimulationJobAsync(job, true)" disabled="@busy">Force</button>
+                                        }
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+            </section>
+
+            <section class="panel">
+                <div class="panel-heading">
+                    <div>
+                        <span class="eyebrow">Settlements</span>
+                        <h2>@(selectedWorld?.Name ?? "Select world")</h2>
+                    </div>
+                    <span class="count-pill">@settlements.Count</span>
+                </div>
+
+                @if (selectedWorld is not null)
+                {
+                    <form class="inline-form compact" @onsubmit="CreateSettlementAsync" @onsubmit:preventDefault>
+                        <input class="input" placeholder="Settlement name" @bind="settlementName" />
+                        <button class="btn primary" type="submit" disabled="@busy">Create</button>
+                    </form>
+
+                    <div class="item-list">
+                        @foreach (var settlement in settlements)
+                        {
+                            <button class="list-item @(settlement.SettlementId == selectedSettlementId ? "active" : null)" @onclick="() => SelectSettlementAsync(settlement.SettlementId)">
+                                <span>
+                                    <strong>@settlement.Name</strong>
+                                    <small>@settlement.Population people</small>
+                                </span>
+                            </button>
+                        }
+                    </div>
+                }
+            </section>
+
+            <section class="panel wide">
+                <div class="panel-heading">
+                    <div>
+                        <span class="eyebrow">Settlement state</span>
+                        <h2>@(selectedSettlement?.Name ?? "No settlement selected")</h2>
+                    </div>
+                </div>
+
+                @if (selectedSettlement is null)
+                {
+                    <div class="empty-state">Select a settlement to inspect warehouse stock and market prices.</div>
+                }
+                else
+                {
+                    <div class="metric-grid">
+                        <div class="metric"><span>Population</span><strong>@selectedSettlement.Population</strong></div>
+                        <div class="metric"><span>Warehouse rows</span><strong>@selectedSettlement.Warehouse.Count</strong></div>
+                        <div class="metric"><span>Market products</span><strong>@selectedSettlement.Prices.Count</strong></div>
+                        <div class="metric"><span>World day</span><strong>@selectedWorld?.CurrentDay</strong></div>
+                    </div>
+
+                    <div class="split-grid">
+                        <div>
+                            <h3>Market pressure</h3>
+                            <div class="table-wrap">
+                                <table>
+                                    <thead><tr><th>Product</th><th>Price</th><th>Supply</th><th>Demand</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var price in selectedSettlement.Prices.Take(8))
+                                        {
+                                            <tr>
+                                                <td>@price.ProductName</td>
+                                                <td>@price.Price.ToString("0.##")</td>
+                                                <td>@price.Supply.ToString("0.##")</td>
+                                                <td>@price.Demand.ToString("0.##")</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div>
+                            <h3>Warehouse</h3>
+                            <div class="table-wrap">
+                                <table>
+                                    <thead><tr><th>Product</th><th>Quantity</th><th>Quality</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var stock in selectedSettlement.Warehouse.Take(8))
+                                        {
+                                            <tr>
+                                                <td>@stock.ProductName</td>
+                                                <td>@stock.Quantity.ToString("0.##")</td>
+                                                <td>@stock.Quality</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                }
+            </section>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(message))
+        {
+            <div class="alert success">@message</div>
+        }
+        @if (!string.IsNullOrWhiteSpace(error))
+        {
+            <div class="alert error">@error</div>
+        }
+    }
+</section>
+
+@code {
+    private bool initialized;
+    private bool busy;
+    private string? message;
+    private string? error;
+    private string loginEmail = "bootstrap@example.local";
+    private string loginPassword = "ChangeMe123!";
+    private string worldName = string.Empty;
+    private string worldDescription = string.Empty;
+    private string settlementName = string.Empty;
+    private int simulationDays = 1;
+    private int selectedWorldId;
+    private int selectedSettlementId;
+    private WorldDto? selectedWorld;
+    private SettlementDetailsDto? selectedSettlement;
+    private SimulationJobDto? simulationJob;
+    private List<WorldDto> worlds = [];
+    private List<SettlementListItemDto> settlements = [];
+    private List<SimulationJobDto> simulationJobs = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await AuthState.InitializeAsync();
+        initialized = true;
+
+        if (AuthState.IsAuthenticated)
+            await LoadWorldsAsync();
+    }
+
+    private async Task LoginAsync()
+    {
+        await RunAsync(async () =>
+        {
+            var token = await Api.LoginAsync(new LoginRequest(loginEmail, loginPassword));
+            await AuthState.SignInAsync(loginEmail, token);
+            await LoadWorldsAsync();
+            message = "Signed in.";
+        });
+    }
+
+    private async Task LoadWorldsAsync()
+    {
+        await RunAsync(async () =>
+        {
+            worlds = (await Api.GetWorldsAsync()).ToList();
+            selectedWorld ??= worlds.FirstOrDefault();
+            selectedWorldId = selectedWorld?.Id ?? worlds.FirstOrDefault()?.Id ?? 0;
+
+            if (selectedWorldId > 0)
+                await SelectWorldAsync(selectedWorldId, keepMessage: true);
+        });
+    }
+
+    private async Task SelectWorldAsync(int worldId, bool keepMessage = false)
+    {
+        selectedWorldId = worldId;
+        selectedWorld = worlds.FirstOrDefault(w => w.Id == worldId);
+        settlements = (await Api.GetSettlementsAsync(worldId)).ToList();
+        selectedSettlement = null;
+        selectedSettlementId = settlements.FirstOrDefault()?.SettlementId ?? 0;
+        await LoadSimulationJobsAsync();
+
+        if (selectedSettlementId > 0)
+            await SelectSettlementAsync(selectedSettlementId);
+
+        if (!keepMessage)
+            ClearStatus();
+    }
+
+    private async Task SelectSettlementAsync(int settlementId)
+    {
+        selectedSettlementId = settlementId;
+        selectedSettlement = await Api.GetSettlementAsync(selectedWorldId, settlementId);
+        ClearStatus();
+    }
+
+    private async Task CreateWorldAsync()
+    {
+        if (string.IsNullOrWhiteSpace(worldName))
+            return;
+
+        await RunAsync(async () =>
+        {
+            var created = await Api.CreateWorldAsync(new CreateWorldRequest(worldName, worldDescription));
+            worldName = string.Empty;
+            worldDescription = string.Empty;
+            message = $"Created world {created.Name}.";
+            await LoadWorldsAsync();
+            await SelectWorldAsync(created.Id, keepMessage: true);
+        });
+    }
+
+    private async Task CreateSettlementAsync()
+    {
+        if (selectedWorldId == 0 || string.IsNullOrWhiteSpace(settlementName))
+            return;
+
+        await RunAsync(async () =>
+        {
+            var created = await Api.CreateSettlementAsync(selectedWorldId, new SettlementRequest(settlementName));
+            settlementName = string.Empty;
+            message = $"Created settlement {created.Name}.";
+            await SelectWorldAsync(selectedWorldId, keepMessage: true);
+            await SelectSettlementAsync(created.SettlementId);
+        });
+    }
+
+    private async Task AdvanceSimulationAsync()
+    {
+        if (selectedWorldId == 0)
+            return;
+
+        await RunAsync(async () =>
+        {
+            simulationJob = await Api.AdvanceSimulationAsync(selectedWorldId, simulationDays);
+            await LoadSimulationJobsAsync();
+            message = $"Simulation job #{simulationJob.Id} accepted.";
+        });
+    }
+
+    private async Task PollSimulationAsync()
+    {
+        if (simulationJob is null)
+            return;
+
+        await RunAsync(async () =>
+        {
+            simulationJob = await Api.GetSimulationJobAsync(selectedWorldId, simulationJob.Id);
+            await LoadSimulationJobsAsync();
+            await LoadWorldsAsync();
+            message = $"Simulation job #{simulationJob.Id}: {StatusName(simulationJob.Status)}.";
+        });
+    }
+
+    private async Task PollSimulationAsync(int jobId)
+    {
+        await RunAsync(async () =>
+        {
+            simulationJob = await Api.GetSimulationJobAsync(selectedWorldId, jobId);
+            await LoadSimulationJobsAsync();
+            await LoadWorldsAsync();
+            message = $"Simulation job #{simulationJob.Id}: {StatusName(simulationJob.Status)}.";
+        });
+    }
+
+    private async Task CancelSimulationAsync()
+    {
+        if (simulationJob is null)
+            return;
+
+        await CancelSimulationJobAsync(simulationJob, force: false);
+    }
+
+    private async Task CancelSimulationJobAsync(SimulationJobDto job, bool force)
+    {
+        await RunAsync(async () =>
+        {
+            simulationJob = await Api.CancelSimulationJobAsync(selectedWorldId, job.Id, force);
+            await LoadSimulationJobsAsync();
+            message = force
+                ? $"Force-canceled job #{simulationJob.Id}."
+                : $"Cancellation requested for job #{simulationJob.Id}.";
+        });
+    }
+
+    private async Task LoadSimulationJobsAsync()
+    {
+        if (selectedWorldId == 0)
+        {
+            simulationJobs = [];
+            return;
+        }
+
+        simulationJobs = (await Api.GetSimulationJobsAsync(selectedWorldId)).ToList();
+    }
+
+    private async Task RefreshSimulationJobsAsync() =>
+        await RunAsync(async () =>
+        {
+            await LoadSimulationJobsAsync();
+            message = "Simulation jobs refreshed.";
+        });
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        busy = true;
+        ClearStatus();
+
+        try
+        {
+            await action();
+        }
+        catch (RpgEconomyApiException ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private void ClearStatus()
+    {
+        message = null;
+        error = null;
+    }
+
+    private static bool IsActiveJob(SimulationJobDto job) => job.Status is 0 or 1 or 4;
+
+    private static string StatusName(int status) => status switch
+    {
+        0 => "Pending",
+        1 => "Running",
+        2 => "Completed",
+        3 => "Failed",
+        4 => "Cancel requested",
+        5 => "Canceled",
+        _ => $"Status {status}"
+    };
+}

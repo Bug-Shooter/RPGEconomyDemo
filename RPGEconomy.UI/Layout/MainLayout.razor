@@ -1,0 +1,37 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject AuthState AuthState
+
+<div class="page">
+    <aside class="sidebar">
+        <NavMenu />
+    </aside>
+
+    <main class="shell">
+        <div class="topbar">
+            <div>
+                <span class="eyebrow">Local market simulation</span>
+                <h1>RPGEconomy Console</h1>
+            </div>
+            @if (AuthState.IsAuthenticated)
+            {
+                <button class="btn subtle" @onclick="SignOut">Sign out</button>
+            }
+        </div>
+
+        <article class="content">
+            @Body
+        </article>
+    </main>
+</div>
+
+@code {
+    protected override void OnInitialized()
+        => AuthState.Changed += StateHasChanged;
+
+    private async Task SignOut()
+        => await AuthState.SignOutAsync();
+
+    public void Dispose()
+        => AuthState.Changed -= StateHasChanged;
+}

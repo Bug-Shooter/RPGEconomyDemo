@@ -1,0 +1,454 @@
+@page "/settlements/{WorldId:int}/{SettlementId:int}"
+@inject AuthState AuthState
+@inject RpgEconomyApiClient Api
+
+<section class="workspace">
+    @if (!AuthState.IsAuthenticated)
+    {
+        <div class="panel empty-state">Sign in on the Worlds page to operate a settlement.</div>
+    }
+    else if (settlement is null)
+    {
+        <div class="panel">Loading settlement...</div>
+    }
+    else
+    {
+        <div class="action-row">
+            <a class="btn subtle" href="">Back to worlds</a>
+            <button class="btn primary" @onclick="LoadAsync" disabled="@busy">Refresh</button>
+            <button class="btn accent" @onclick="LoadAnalyticsAsync" disabled="@busy">Analyze</button>
+        </div>
+
+        <section class="panel hero-panel">
+            <div>
+                <span class="eyebrow">Settlement operations</span>
+                <h2>@settlement.Name</h2>
+            </div>
+            <div class="metric-grid compact">
+                <div class="metric"><span>Population</span><strong>@settlement.Population</strong></div>
+                <div class="metric"><span>Market</span><strong>@market.Count</strong></div>
+                <div class="metric"><span>Warehouse</span><strong>@warehouse.Count</strong></div>
+                <div class="metric"><span>Buildings</span><strong>@buildings.Count</strong></div>
+            </div>
+        </section>
+
+        <div class="ops-grid">
+            <section class="panel">
+                <div class="panel-heading">
+                    <div><span class="eyebrow">Market</span><h2>Products and pressure</h2></div>
+                </div>
+                <form class="inline-form compact" @onsubmit="RegisterMarketProductAsync" @onsubmit:preventDefault>
+                    <select class="input" @bind="marketProductId">@ProductOptions()</select>
+                    <input class="input number" type="number" step="0.01" min="0.01" @bind="marketInitialPrice" />
+                    <button class="btn primary" type="submit" disabled="@busy">Register</button>
+                </form>
+                <form class="inline-form compact" @onsubmit="UpdateMarketAsync" @onsubmit:preventDefault>
+                    <select class="input" @bind="marketUpdateProductId">@ProductOptions()</select>
+                    <input class="input number" type="number" step="0.01" min="0" placeholder="Supply" @bind="marketSupply" />
+                    <input class="input number" type="number" step="0.01" min="0" placeholder="Demand" @bind="marketDemand" />
+                    <button class="btn primary" type="submit" disabled="@busy">Update</button>
+                </form>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Product</th><th>Price</th><th>Supply</th><th>Demand</th></tr></thead>
+                        <tbody>
+                            @foreach (var item in market)
+                            {
+                                <tr>
+                                    <td>@item.ProductName</td>
+                                    <td>@item.Price.ToString("0.##")</td>
+                                    <td>@item.Supply.ToString("0.##")</td>
+                                    <td>@item.Demand.ToString("0.##")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="panel">
+                <div class="panel-heading">
+                    <div><span class="eyebrow">Warehouse</span><h2>Visible stock</h2></div>
+                </div>
+                <form class="inline-form compact" @onsubmit="SetWarehouseAsync" @onsubmit:preventDefault>
+                    <select class="input" @bind="warehouseProductId">@ProductOptions()</select>
+                    <input class="input number" type="number" step="0.01" min="0" @bind="warehouseQuantity" />
+                    <input class="input short" placeholder="Quality" @bind="warehouseQuality" />
+                    <button class="btn primary" type="submit" disabled="@busy">Set stock</button>
+                </form>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Product</th><th>Quantity</th><th>Quality</th></tr></thead>
+                        <tbody>
+                            @foreach (var item in warehouse)
+                            {
+                                <tr><td>@item.ProductName</td><td>@item.Quantity.ToString("0.##")</td><td>@item.Quality</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="panel">
+                <div class="panel-heading">
+                    <div><span class="eyebrow">Production</span><h2>Buildings</h2></div>
+                </div>
+                <form class="form-grid" @onsubmit="CreateBuildingAsync" @onsubmit:preventDefault>
+                    <input class="input" placeholder="Building name" @bind="buildingName" />
+                    <select class="input" @bind="buildingRecipeId">
+                        <option value="0">Recipe</option>
+                        @foreach (var recipe in recipes)
+                        {
+                            <option value="@recipe.Id">@recipe.Name</option>
+                        }
+                    </select>
+                    <input class="input" type="number" min="1" @bind="buildingWorkers" />
+                    <input class="input" type="number" step="0.01" min="0" @bind="buildingCoverage" />
+                    <button class="btn primary" type="submit" disabled="@busy">Create building</button>
+                </form>
+                <div class="item-list dense">
+                    @foreach (var building in buildings)
+                    {
+                        <div class="list-item static">
+                            <span>
+                                <strong>@building.Name</strong>
+                                <small>@RecipeName(building.RecipeId) - @building.WorkerCount workers - @(building.IsActive ? "active" : "inactive")</small>
+                            </span>
+                            <button class="btn subtle" @onclick="() => ToggleBuildingAsync(building)">@((building.IsActive ? "Pause" : "Activate"))</button>
+                            <button class="icon-btn danger" title="Delete" @onclick="() => DeleteBuildingAsync(building.Id)">x</button>
+                        </div>
+                    }
+                </div>
+            </section>
+
+            <section class="panel">
+                <div class="panel-heading">
+                    <div><span class="eyebrow">Demand</span><h2>Population</h2></div>
+                </div>
+                <form class="form-grid" @onsubmit="CreatePopulationAsync" @onsubmit:preventDefault>
+                    <input class="input" placeholder="Group name" @bind="populationName" />
+                    <input class="input" type="number" min="1" @bind="populationSize" />
+                    <input class="input" type="number" step="0.01" min="0" @bind="populationCoverage" />
+                    <select class="input" @bind="populationProductId">@ProductOptions()</select>
+                    <input class="input" type="number" step="0.01" min="0" @bind="populationConsumption" />
+                    <button class="btn primary" type="submit" disabled="@busy">Create group</button>
+                </form>
+                <div class="item-list dense">
+                    @foreach (var group in populations)
+                    {
+                        <div class="list-item static">
+                            <span>
+                                <strong>@group.Name</strong>
+                                <small>@group.PopulationSize people - reserve @group.ReserveCoverageTicks.ToString("0.##") ticks</small>
+                            </span>
+                            <button class="icon-btn danger" title="Delete" @onclick="() => DeletePopulationAsync(group.Id)">x</button>
+                        </div>
+                    }
+                </div>
+            </section>
+
+            <section class="panel">
+                <div class="panel-heading">
+                    <div><span class="eyebrow">Events</span><h2>Economic modifiers</h2></div>
+                </div>
+                <form class="form-grid" @onsubmit="CreateEventAsync" @onsubmit:preventDefault>
+                    <input class="input" placeholder="Event name" @bind="eventName" />
+                    <label class="check-line"><input type="checkbox" @bind="eventEnabled" /> Enabled</label>
+                    <input class="input" type="number" min="0" @bind="eventStartDay" />
+                    <input class="input" type="number" min="0" placeholder="End day" @bind="eventEndDay" />
+                    <select class="input" @bind="eventEffectType">
+                        <option value="0">Consumption demand multiplier</option>
+                        <option value="1">Reserve coverage multiplier</option>
+                        <option value="2">Producer reserve coverage multiplier</option>
+                        <option value="3">Final demand multiplier</option>
+                    </select>
+                    <input class="input" type="number" step="0.01" min="0" @bind="eventEffectValue" />
+                    <button class="btn primary" type="submit" disabled="@busy">Create event</button>
+                </form>
+                <div class="item-list dense">
+                    @foreach (var economicEvent in events)
+                    {
+                        <div class="list-item static">
+                            <span>
+                                <strong>@economicEvent.Name</strong>
+                                <small>Day @economicEvent.StartDay@(economicEvent.EndDay is null ? "" : $" - {economicEvent.EndDay}") - @(economicEvent.IsEnabled ? "enabled" : "disabled")</small>
+                            </span>
+                            <button class="btn subtle" @onclick="() => ToggleEventAsync(economicEvent)">@((economicEvent.IsEnabled ? "Disable" : "Enable"))</button>
+                        </div>
+                    }
+                </div>
+            </section>
+
+            <section class="panel">
+                <div class="panel-heading">
+                    <div><span class="eyebrow">Analytics</span><h2>Recommendations</h2></div>
+                    <button class="btn accent" @onclick="LoadAnalyticsAsync" disabled="@busy">Run</button>
+                </div>
+                @if (analytics is null)
+                {
+                    <div class="empty-state">Run analytics to get settlement-specific recommendations.</div>
+                }
+                else if (analytics.Recommendations.Count == 0)
+                {
+                    <div class="empty-state">No recommendations returned.</div>
+                }
+                else
+                {
+                    <div class="item-list dense">
+                        @foreach (var recommendation in analytics.Recommendations)
+                        {
+                            <div class="recommendation">
+                                <span class="severity">@recommendation.Severity</span>
+                                <strong>@recommendation.Category</strong>
+                                <p>@recommendation.Message</p>
+                            </div>
+                        }
+                    </div>
+                }
+            </section>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(message))
+        {
+            <div class="alert success">@message</div>
+        }
+        @if (!string.IsNullOrWhiteSpace(error))
+        {
+            <div class="alert error">@error</div>
+        }
+    }
+</section>
+
+@code {
+    [Parameter] public int WorldId { get; set; }
+    [Parameter] public int SettlementId { get; set; }
+
+    private bool busy;
+    private string? message;
+    private string? error;
+    private SettlementDetailsDto? settlement;
+    private SettlementAnalyticsReportDto? analytics;
+    private List<ProductTypeDto> products = [];
+    private List<RecipeDto> recipes = [];
+    private List<MarketPriceDto> market = [];
+    private List<InventoryItemDto> warehouse = [];
+    private List<BuildingDto> buildings = [];
+    private List<PopulationGroupDto> populations = [];
+    private List<EconomicEventDto> events = [];
+
+    private int marketProductId;
+    private decimal marketInitialPrice = 1;
+    private int marketUpdateProductId;
+    private decimal marketSupply;
+    private decimal marketDemand;
+
+    private int warehouseProductId;
+    private decimal warehouseQuantity;
+    private string warehouseQuality = "Normal";
+
+    private string buildingName = string.Empty;
+    private int buildingRecipeId;
+    private int buildingWorkers = 1;
+    private decimal buildingCoverage = 1;
+
+    private string populationName = string.Empty;
+    private int populationSize = 100;
+    private decimal populationCoverage = 2;
+    private int populationProductId;
+    private decimal populationConsumption = 1;
+
+    private string eventName = string.Empty;
+    private bool eventEnabled = true;
+    private int eventStartDay;
+    private int? eventEndDay;
+    private int eventEffectType;
+    private decimal eventEffectValue = 1;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await AuthState.InitializeAsync();
+        if (AuthState.IsAuthenticated)
+            await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        await RunAsync(async () =>
+        {
+            products = (await Api.GetProductsAsync()).ToList();
+            recipes = (await Api.GetRecipesAsync()).ToList();
+            settlement = await Api.GetSettlementAsync(WorldId, SettlementId);
+            market = (await Api.GetMarketPricesAsync(SettlementId)).ToList();
+            warehouse = settlement.Warehouse.ToList();
+            buildings = (await Api.GetBuildingsAsync(SettlementId)).ToList();
+            populations = (await Api.GetPopulationGroupsAsync(SettlementId)).ToList();
+            events = (await Api.GetEconomicEventsAsync(SettlementId)).ToList();
+            marketProductId = marketProductId == 0 ? products.FirstOrDefault()?.Id ?? 0 : marketProductId;
+            marketUpdateProductId = marketUpdateProductId == 0 ? market.FirstOrDefault()?.ProductTypeId ?? marketProductId : marketUpdateProductId;
+            warehouseProductId = warehouseProductId == 0 ? products.FirstOrDefault()?.Id ?? 0 : warehouseProductId;
+            populationProductId = populationProductId == 0 ? products.FirstOrDefault()?.Id ?? 0 : populationProductId;
+            buildingRecipeId = buildingRecipeId == 0 ? recipes.FirstOrDefault()?.Id ?? 0 : buildingRecipeId;
+        });
+    }
+
+    private async Task RegisterMarketProductAsync()
+    {
+        await RunAsync(async () =>
+        {
+            await Api.RegisterMarketProductAsync(SettlementId, new RegisterProductRequest(marketProductId, marketInitialPrice));
+            await LoadAsync();
+            message = "Market product registered.";
+        });
+    }
+
+    private async Task UpdateMarketAsync()
+    {
+        await RunAsync(async () =>
+        {
+            await Api.UpdateMarketProductAsync(SettlementId, marketUpdateProductId, new UpdateMarketProductRequest(marketSupply, marketDemand));
+            await LoadAsync();
+            message = "Market state updated.";
+        });
+    }
+
+    private async Task SetWarehouseAsync()
+    {
+        await RunAsync(async () =>
+        {
+            warehouse = (await Api.SetWarehouseStockAsync(SettlementId, new SetWarehouseStockRequest(warehouseProductId, warehouseQuantity, warehouseQuality))).ToList();
+            await LoadAsync();
+            message = "Warehouse stock saved.";
+        });
+    }
+
+    private async Task CreateBuildingAsync()
+    {
+        await RunAsync(async () =>
+        {
+            await Api.CreateBuildingAsync(SettlementId, new CreateBuildingRequest(buildingName, buildingRecipeId, buildingWorkers, buildingCoverage));
+            buildingName = string.Empty;
+            await LoadAsync();
+            message = "Building created.";
+        });
+    }
+
+    private async Task ToggleBuildingAsync(BuildingDto building)
+    {
+        await RunAsync(async () =>
+        {
+            if (building.IsActive)
+                await Api.DeactivateBuildingAsync(SettlementId, building.Id);
+            else
+                await Api.ActivateBuildingAsync(SettlementId, building.Id);
+
+            await LoadAsync();
+            message = "Building state changed.";
+        });
+    }
+
+    private async Task DeleteBuildingAsync(int buildingId)
+    {
+        await RunAsync(async () =>
+        {
+            await Api.DeleteBuildingAsync(SettlementId, buildingId);
+            await LoadAsync();
+            message = "Building deleted.";
+        });
+    }
+
+    private async Task CreatePopulationAsync()
+    {
+        await RunAsync(async () =>
+        {
+            var profile = new[] { new ConsumptionProfileItemDto(populationProductId, populationConsumption) };
+            await Api.CreatePopulationGroupAsync(SettlementId, new CreatePopulationGroupRequest(populationName, populationSize, populationCoverage, profile));
+            populationName = string.Empty;
+            await LoadAsync();
+            message = "Population group created.";
+        });
+    }
+
+    private async Task DeletePopulationAsync(int groupId)
+    {
+        await RunAsync(async () =>
+        {
+            await Api.DeletePopulationGroupAsync(SettlementId, groupId);
+            await LoadAsync();
+            message = "Population group deleted.";
+        });
+    }
+
+    private async Task CreateEventAsync()
+    {
+        await RunAsync(async () =>
+        {
+            var effects = new[] { new EconomicEffectDto(eventEffectType, eventEffectValue, null, null) };
+            await Api.CreateEconomicEventAsync(SettlementId, new CreateEconomicEventRequest(eventName, eventEnabled, eventStartDay, eventEndDay, effects));
+            eventName = string.Empty;
+            await LoadAsync();
+            message = "Economic event created.";
+        });
+    }
+
+    private async Task ToggleEventAsync(EconomicEventDto economicEvent)
+    {
+        await RunAsync(async () =>
+        {
+            if (economicEvent.IsEnabled)
+                await Api.DeactivateEconomicEventAsync(SettlementId, economicEvent.Id);
+            else
+                await Api.ActivateEconomicEventAsync(SettlementId, economicEvent.Id);
+
+            await LoadAsync();
+            message = "Event state changed.";
+        });
+    }
+
+    private async Task LoadAnalyticsAsync()
+    {
+        await RunAsync(async () =>
+        {
+            analytics = await Api.GetAnalyticsAsync(SettlementId);
+            message = "Analytics updated.";
+        });
+    }
+
+    private RenderFragment ProductOptions() => builder =>
+    {
+        builder.OpenElement(0, "option");
+        builder.AddAttribute(1, "value", 0);
+        builder.AddContent(2, "Product");
+        builder.CloseElement();
+
+        var sequence = 3;
+        foreach (var product in products)
+        {
+            builder.OpenElement(sequence++, "option");
+            builder.AddAttribute(sequence++, "value", product.Id);
+            builder.AddContent(sequence++, product.Name);
+            builder.CloseElement();
+        }
+    };
+
+    private string RecipeName(int recipeId) =>
+        recipes.FirstOrDefault(r => r.Id == recipeId)?.Name ?? $"Recipe #{recipeId}";
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        busy = true;
+        message = null;
+        error = null;
+        try
+        {
+            await action();
+        }
+        catch (RpgEconomyApiException ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

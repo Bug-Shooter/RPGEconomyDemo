@@ -1,0 +1,30 @@
+@inject AuthState AuthState
+
+<div class="brand-block">
+    <NavLink class="brand" href="" Match="NavLinkMatch.All">RPGEconomy</NavLink>
+    <span class="brand-subtitle">economy control</span>
+</div>
+
+<nav class="nav-stack">
+    <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
+        <span class="nav-icon">W</span>
+        Worlds
+    </NavLink>
+    <NavLink class="nav-link" href="catalog">
+        <span class="nav-icon">C</span>
+        Catalog
+    </NavLink>
+</nav>
+
+<div class="session-card">
+    @if (AuthState.IsAuthenticated)
+    {
+        <span class="session-label">Signed in</span>
+        <strong>@AuthState.Email</strong>
+    }
+    else
+    {
+        <span class="session-label">API access</span>
+        <strong>Login required</strong>
+    }
+</div>

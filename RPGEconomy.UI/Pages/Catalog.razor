@@ -1,0 +1,285 @@
+@page "/catalog"
+@inject AuthState AuthState
+@inject RpgEconomyApiClient Api
+
+<section class="workspace">
+    @if (!AuthState.IsAuthenticated)
+    {
+        <div class="panel empty-state">Sign in on the Worlds page to manage catalog data.</div>
+    }
+    else
+    {
+        <div class="action-row">
+            <button class="btn primary" @onclick="LoadAsync" disabled="@busy">Refresh catalog</button>
+            <a class="btn subtle" href="">Back to worlds</a>
+        </div>
+
+        <div class="catalog-grid">
+            <section class="panel">
+                <div class="panel-heading">
+                    <div><span class="eyebrow">Catalog</span><h2>Products</h2></div>
+                    <span class="count-pill">@products.Count</span>
+                </div>
+                <form class="form-grid" @onsubmit="CreateProductAsync" @onsubmit:preventDefault>
+                    <input class="input" placeholder="Name" @bind="productName" />
+                    <input class="input" placeholder="Description" @bind="productDescription" />
+                    <input class="input" type="number" step="0.01" min="0.01" placeholder="Base price" @bind="productBasePrice" />
+                    <input class="input" type="number" step="0.01" min="0" placeholder="Weight" @bind="productWeight" />
+                    <button class="btn primary" type="submit" disabled="@busy">Create product</button>
+                </form>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Name</th><th>Base</th><th>Weight</th><th></th></tr></thead>
+                        <tbody>
+                            @foreach (var product in products)
+                            {
+                                <tr>
+                                    <td><strong>@product.Name</strong><small>@product.Description</small></td>
+                                    <td>@product.BasePrice.ToString("0.##")</td>
+                                    <td>@product.WeightPerUnit.ToString("0.##")</td>
+                                    <td><button class="icon-btn danger" title="Delete" @onclick="() => DeleteProductAsync(product.Id)">x</button></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="panel">
+                <div class="panel-heading">
+                    <div><span class="eyebrow">Production</span><h2>Recipes</h2></div>
+                    <span class="count-pill">@recipes.Count</span>
+                </div>
+                <form class="form-grid" @onsubmit="CreateRecipeAsync" @onsubmit:preventDefault>
+                    <input class="input" placeholder="Recipe name" @bind="recipeName" />
+                    <input class="input" type="number" step="0.01" min="0.01" placeholder="Labor days" @bind="recipeLabor" />
+                    <select class="input" @bind="recipeInputProductId">
+                        <option value="0">No input</option>
+                        @foreach (var product in products)
+                        {
+                            <option value="@product.Id">@product.Name</option>
+                        }
+                    </select>
+                    <input class="input" type="number" step="0.01" min="0" placeholder="Input qty" @bind="recipeInputQty" />
+                    <select class="input" @bind="recipeOutputProductId">
+                        <option value="0">Output product</option>
+                        @foreach (var product in products)
+                        {
+                            <option value="@product.Id">@product.Name</option>
+                        }
+                    </select>
+                    <input class="input" type="number" step="0.01" min="0.01" placeholder="Output qty" @bind="recipeOutputQty" />
+                    <button class="btn primary" type="submit" disabled="@busy">Create recipe</button>
+                </form>
+                <div class="item-list dense">
+                    @foreach (var recipe in recipes)
+                    {
+                        <div class="list-item static">
+                            <span>
+                                <strong>@recipe.Name</strong>
+                                <small>@recipe.LaborDaysRequired.ToString("0.##") labor days - in @recipe.Inputs.Count - out @recipe.Outputs.Count</small>
+                            </span>
+                            <button class="icon-btn danger" title="Delete" @onclick="() => DeleteRecipeAsync(recipe.Id)">x</button>
+                        </div>
+                    }
+                </div>
+            </section>
+
+            <section class="panel">
+                <div class="panel-heading">
+                    <div><span class="eyebrow">Foundations</span><h2>Currencies</h2></div>
+                    <span class="count-pill">@currencies.Count</span>
+                </div>
+                <form class="inline-form compact" @onsubmit="CreateCurrencyAsync" @onsubmit:preventDefault>
+                    <input class="input" placeholder="Name" @bind="currencyName" />
+                    <input class="input short" placeholder="Code" @bind="currencyCode" />
+                    <input class="input number" type="number" step="0.01" min="0.01" @bind="currencyRate" />
+                    <button class="btn primary" type="submit" disabled="@busy">Create</button>
+                </form>
+                <div class="chips">
+                    @foreach (var currency in currencies)
+                    {
+                        <span class="chip">@currency.Code - @currency.ExchangeRateToBase.ToString("0.##")</span>
+                    }
+                </div>
+            </section>
+
+            <section class="panel">
+                <div class="panel-heading">
+                    <div><span class="eyebrow">Foundations</span><h2>Resources</h2></div>
+                    <span class="count-pill">@resources.Count</span>
+                </div>
+                <form class="form-grid" @onsubmit="CreateResourceAsync" @onsubmit:preventDefault>
+                    <input class="input" placeholder="Name" @bind="resourceName" />
+                    <input class="input" placeholder="Description" @bind="resourceDescription" />
+                    <label class="check-line"><input type="checkbox" @bind="resourceRenewable" /> Renewable</label>
+                    <input class="input" type="number" step="0.01" min="0" placeholder="Regeneration/day" @bind="resourceRate" />
+                    <button class="btn primary" type="submit" disabled="@busy">Create resource</button>
+                </form>
+                <div class="chips">
+                    @foreach (var resource in resources)
+                    {
+                        <span class="chip">@resource.Name</span>
+                    }
+                </div>
+            </section>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(message))
+        {
+            <div class="alert success">@message</div>
+        }
+        @if (!string.IsNullOrWhiteSpace(error))
+        {
+            <div class="alert error">@error</div>
+        }
+    }
+</section>
+
+@code {
+    private bool busy;
+    private string? message;
+    private string? error;
+    private List<ProductTypeDto> products = [];
+    private List<RecipeDto> recipes = [];
+    private List<CurrencyDto> currencies = [];
+    private List<ResourceTypeDto> resources = [];
+
+    private string productName = string.Empty;
+    private string productDescription = string.Empty;
+    private decimal productBasePrice = 1;
+    private double productWeight = 1;
+
+    private string recipeName = string.Empty;
+    private double recipeLabor = 1;
+    private int recipeInputProductId;
+    private decimal recipeInputQty;
+    private int recipeOutputProductId;
+    private decimal recipeOutputQty = 1;
+
+    private string currencyName = string.Empty;
+    private string currencyCode = string.Empty;
+    private decimal currencyRate = 1;
+
+    private string resourceName = string.Empty;
+    private string resourceDescription = string.Empty;
+    private bool resourceRenewable = true;
+    private double resourceRate;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await AuthState.InitializeAsync();
+        if (AuthState.IsAuthenticated)
+            await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        await RunAsync(async () =>
+        {
+            products = (await Api.GetProductsAsync()).ToList();
+            recipes = (await Api.GetRecipesAsync()).ToList();
+            currencies = (await Api.GetCurrenciesAsync()).ToList();
+            resources = (await Api.GetResourcesAsync()).ToList();
+        });
+    }
+
+    private async Task CreateProductAsync()
+    {
+        await RunAsync(async () =>
+        {
+            await Api.CreateProductAsync(new CreateProductTypeRequest(productName, productDescription, productBasePrice, productWeight));
+            productName = string.Empty;
+            productDescription = string.Empty;
+            await LoadAsync();
+            message = "Product created.";
+        });
+    }
+
+    private async Task DeleteProductAsync(int id)
+    {
+        await RunAsync(async () =>
+        {
+            await Api.DeleteProductAsync(id);
+            await LoadAsync();
+            message = "Product deleted.";
+        });
+    }
+
+    private async Task CreateRecipeAsync()
+    {
+        if (recipeOutputProductId == 0)
+        {
+            error = "Choose an output product.";
+            return;
+        }
+
+        await RunAsync(async () =>
+        {
+            var inputs = recipeInputProductId == 0 || recipeInputQty <= 0
+                ? []
+                : new[] { new RecipeIngredientDto(recipeInputProductId, recipeInputQty) };
+            var outputs = new[] { new RecipeIngredientDto(recipeOutputProductId, recipeOutputQty) };
+
+            await Api.CreateRecipeAsync(new CreateRecipeRequest(recipeName, recipeLabor, inputs, outputs));
+            recipeName = string.Empty;
+            recipeInputProductId = 0;
+            recipeInputQty = 0;
+            await LoadAsync();
+            message = "Recipe created.";
+        });
+    }
+
+    private async Task DeleteRecipeAsync(int id)
+    {
+        await RunAsync(async () =>
+        {
+            await Api.DeleteRecipeAsync(id);
+            await LoadAsync();
+            message = "Recipe deleted.";
+        });
+    }
+
+    private async Task CreateCurrencyAsync()
+    {
+        await RunAsync(async () =>
+        {
+            await Api.CreateCurrencyAsync(new CreateCurrencyRequest(currencyName, currencyCode, currencyRate));
+            currencyName = string.Empty;
+            currencyCode = string.Empty;
+            await LoadAsync();
+            message = "Currency created.";
+        });
+    }
+
+    private async Task CreateResourceAsync()
+    {
+        await RunAsync(async () =>
+        {
+            await Api.CreateResourceAsync(new CreateResourceTypeRequest(resourceName, resourceDescription, resourceRenewable, resourceRate));
+            resourceName = string.Empty;
+            resourceDescription = string.Empty;
+            await LoadAsync();
+            message = "Resource created.";
+        });
+    }
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        busy = true;
+        message = null;
+        error = null;
+        try
+        {
+            await action();
+        }
+        catch (RpgEconomyApiException ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}
